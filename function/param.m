@@ -7,7 +7,7 @@ R_l_val = 0.221;       % 驱动轮半轮距
 z_c_val = 0.01;     % 机体质心到左右腿连线中心的垂直距离偏移  % 需根据载弹量调整
 x_c_val = -0.015;        % 机体质心到左右腿连线中心的水平距离偏移 % 需根据载弹量调整
 l_c_val = sqrt(x_c_val^2 + z_c_val^2); % 机体质心到左右腿连线中心的距离
-phi_c_val = atan2(x_c_val, z_c_val); % 机体质心位置与水平线的夹角 (修改修复了x和z相反的问题)
+phi_c_val = atan2(x_c_val, z_c_val); % 从竖直向上转向车前为正
 l_l_val = 0.15;        % 左腿长度
 l_r_val = 0.15;        % 右腿长度
 l_w_l_val = sqrt(0.07^2 + 0.1^2);     % 左轮轴到左腿质心的距离
@@ -23,8 +23,8 @@ m_b_val = 20;       % 机体质量  % 需根据载弹量调整
 
 %% 转动惯量 (kg*m^2)
 I_w_val = 0.008;   % 驱动轮转动惯量 
-I_b_val = 0.5 + m_b_val * x_c_val^2;  % 机体 Pitch 轴转动惯量  % 需根据载弹量调整
-I_zz_val = 0.7;  % 整机 Yaw 轴转动惯量  % 需根据载弹量调整
+I_b_val = 0.5 + m_b_val * x_c_val^2;  % 机体质心 Pitch (Y) 轴转动惯量  % 需根据载弹量调整
+I_zz_val = 0.7;  % 锁定构型下整机绕髋中点的 Yaw 惯量  % 需根据载弹量调整
 I_l_l_val = 0.03;        % 左腿转动惯量 (对质心)
 I_l_r_val = 0.03;        % 右腿转动惯量 (对质心)
 
@@ -74,6 +74,11 @@ if ~exist(data_dir, 'dir')
 end
 
 static_param_file = fullfile(data_dir, 'static_params.mat');
-param_vars = who('*_val', '*_1D_vec', 'cost_x', 'cost_u', 'Q', 'R');
+% 仅保存建模参数，避免将上一次仿真的 *_val 变量写入开源数据。
+param_vars = {'g_val','Ts_val','R_w_val','R_l_val','x_c_val','z_c_val','l_c_val','phi_c_val', ...
+    'l_l_val','l_r_val','l_w_l_val','l_w_r_val','l_b_l_val','l_b_r_val', ...
+    'm_w_val','m_l_l_val','m_l_r_val','m_b_val','I_w_val','I_b_val','I_zz_val', ...
+    'I_l_l_val','I_l_r_val','l_1D_vec','lw_y_1D_vec','lb_y_1D_vec','delta_1D_vec', ...
+    'Ileg_1D_vec','lb_1D_vec','lw_1D_vec','cost_x','cost_u','Q','R'};
 save(static_param_file, param_vars{:});
 fprintf('静态参数已保存到: %s\n', static_param_file);

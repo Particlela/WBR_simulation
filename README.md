@@ -1,89 +1,48 @@
 # 串联腿机器人建模与控制 — MATLAB 仿真
 
-该 README.md 含人量接近零，仅对 MATLAB 仿真部分做一个快速概览，详细内容见开源文件。
+浙江大学 HelloWorld 战队 RM2026 串联腿机器人开源项目，配套 [RM 社区原文](https://bbs.robomaster.com/article/1946523?source=4)。
 
-浙江大学 HelloWorld 战队 RM2026 串联腿机器人开源项目的 **MATLAB 仿真部分**，
-对应 RM 社区开源帖：
+本仓库用牛顿–欧拉方程建立固定腿长下的十状态、四输入模型，离线生成 STM32H7 使用的四套三次多项式系数。示例质量、惯量、几何参数与权重仅用于跑通流程。换车时请先核对坐标、装载和力矩正方向。
 
-- 开源文档：<https://bbs.robomaster.com/article/1946523?source=4>
-- GitHub 仓库（MATLAB 仿真代码）：<https://github.com/Particlela/WBR_simulation.git>
+## 生成与验证
 
-整个开源文档覆盖两大部分，本目录只对应第一部分**模型与控制器生成**，
-用于**在车上板之前**离线生成 LQR 增益表和摆腿前馈参数表，
-最终产物是给 C 端固件 `output/wholebody.hpp` 离线查表用的 `poly33` 系数。
-
-## 目录结构
-
-```
-Matlab/
-├── README.md                 # 本文件
-├── LICENSE 
-│
-├── function/                 # 离线建模与控制生成（脚本入口）
-│   ├── param.m               # 整车参数：几何 / 质量 / 转动惯量 / 腿质心随腿长的拟合
-│   ├── equation.m            # 串联腿完整动力学符号方程（拉格朗日法）
-│   ├── param_fit.m           # 腿质心位置沿腿长的三次拟合
-│   ├── lqr.m                 # 单腿长 dlqr 求 K / place 求 Ud（带注释的算法层）
-│   ├── lqr_numeric.m         # lqr.m 的纯数值版本，无符号
-│   ├── lqr_fit.m             # 在腿长维度上扫表 + poly33 拟合，输出 wholebody.hpp
-│   └── clear_all.m           # 一键 clear workspace
-│
-├── data/                     # 离线产物（mat 文件，git 里就有）
-│   ├── static_params.mat     # param.m 的 workspace 快照
-│   ├── fit_coeff_poly3.mat   # 腿质心位置 poly3 系数（param_fit.m 产物）
-│   ├── AB_scan_leglength.mat # 腿长扫描得到的 A / B / K / Ud 全表（lqr_fit.m 产物）
-│   ├── T.mat / P.mat / x_out.mat / x_ref_out.mat  # 闭环仿真的输入/状态参考/实际
-│   └── ffd_sim_results.mat   # ffd/ 批处理扫描的全部结果（一次性存盘）
-│
-├── output/                   # 给固件的产物
-│   ├── wholebody.hpp         # ★ 最终产物：poly33 系数表，固件直接 include
-│   ├── ffd_baseline_*.png    # ffd/ 跑出来的基线对比图（hpp_raw vs truth）
-│   └── ffd_sweep_*.csv       # ffd/ 单参数扫描结果
-│
-├── sim/
-│   └── balance.slx           # Simulink 模型：状态空间 + LQR + 前馈闭环验证
-│
-├── ffd/                      # 腿摆角（摆腿）加减速前馈仿真（独立的调参台）
-│   ├── README.md             #   ↳ 详细说明：跑法 / 指标 / 概念 / 与固件差异
-│   ├── sim_leg_swing_ffd.m   #   ↳ 批处理：基线 + 10 组单参数 + 联合 + 腿长扫描
-│   ├── ffd_tune.m            #   ↳ 分节调参台（手调从这里开始）
-│   ├── ffd_params.m          #   ↳ 参数集（镜像固件 chassis_params.hpp）
-│   ├── ffd_plant.m           #   ↳ 被控对象 + K/Ud 加载（KSource 切换）
-│   ├── ffd_sim.m             #   ↳ 单次闭环，固件 tick 逐行复刻
-│   ├── ffd_run.m / ffd_apply.m / ffd_fw.m / ffd_geom.m / ...
-│   └── (其他见 ffd/README.md)
-│
-└── slprj/                    # Simulink 自动生成的编译缓存，可删
-```
-
-## 快速上手
+在 MATLAB 中把当前目录切到本仓库根目录。已用 R2024a 验证。生成需要 Symbolic Math Toolbox、Control System Toolbox 和 Curve Fitting Toolbox，闭环示例另需 Simulink。
 
 ```matlab
-% 1) 打开 MATLAB，把当前目录切到本目录
-cd Matlab
-
-% 2) 一次性生成给固件用的 wholebody.hpp
-%    内部按顺序调用 param.m / equation.m / param_fit.m / lqr.m / lqr_numeric.m
-edit function/lqr_fit.m
-%    在编辑器里跑，产物：
-%      data/AB_scan_leglength.mat
-%      output/wholebody.hpp        ★ 给固件
-
-% 3) 打开 Simulink 模型做闭环验证
-open sim/balance.slx
-
-% 4) （可选）摆腿前馈离线调参
-cd ffd
-run('sim_leg_swing_ffd.m')        % 批处理：基线 + 扫描，约 2 分钟
-edit ffd_tune.m                   % 手动调参入口
+run('function/lqr_numeric.m')   % 可选，检查 param.m 中指定的单个工况
+run('function/lqr_fit.m')       % 生成数据和头文件，最后自动回读验证
+open_system('sim/balance.slx')  % 可选，打开闭环示例
 ```
 
-跑 `lqr_fit.m` 之前确认：
+若只想检查现有导出结果，可执行以下命令。
 
-- `param.m` 里的几何 / 质量 / 转动惯量已经按**当前载弹量**改好
-  （注释里写了 `% 需根据载弹量调整` 的几项：`z_c_val`、`x_c_val`、`m_b_val`、`I_b_val`、`I_zz_val`）。
-- MATLAB 版本建议 R2024a 及以上（用到了 `dlqr` 数值接口、符号工具箱）。
+```matlab
+addpath('function')
+verify_lqr()
+```
 
+| 文件 | 作用 |
+|---|---|
+| `param.m`、`param_fit.m` | 设置参数与 Q、R，每次生成都刷新几何和惯量拟合 |
+| `equation.m`、`lqr.m` | 消元、求雅可比，构造可重复调用的数值函数 |
+| `solve_trim.m`、`lqr_point.m` | 求静态平衡角与力矩，在配平点线性化、零阶保持离散化并求 DLQR |
+| `lqr_fit.m` | 扫描左右腿长，生成 `data/AB_scan_leglength.mat` 和 `output/wholebody.hpp` |
+| `verify_lqr.m` | 以单精度回读四套系数，检查轴序、误差、离散极点和静态偏差 |
+| `sim/balance.slx` | 从 MAT 读取配平与拟合表，按绝对状态和绝对力矩仿真 |
+
+## 模型与固件接口
+
+- 状态顺序为 `[s, ds, yaw, dyaw, thetaL, dthetaL, thetaR, dthetaR, pitch, dpitch]`。输入顺序为左右轮矩、左右虚拟腿矩。
+- 只用沿腿方向的长度，单位 m。第 1 维 i 对应左腿 x，第 2 维 j 对应右腿 y。采用 `ndgrid` 和未归一化的 `poly33`。旧表的自变量顺序有误，替换四套表后应按左、右顺序求值，取消调用端可能已有的换轴补偿。
+- `I_zz` 表示锁定构型下整机偏航惯量。轮和腿的横向力臂近似取轮半距，另计差动摆腿带来的相对角动量。该项在两侧同构同摆时抵消。
+- 冻结两侧腿长，取机体水平、等轮腿支持力、两腿共同摆角和零轮矩，求解 `X_eq_grid`、`U_eq_grid`。先对独立的左右腿角求偏导，再代入平衡姿态。零姿态一般有重力偏置。
+- `U_d_grid` 和头文件的 `kU_dPoly_whole` 存放控制偏置，满足 $U_d=U_*+KX_*$。在全状态反馈下，H7 继续使用 $U=K(X_{ref}-X)+U_d$。$X$ 为绝对状态，$X_{ref}$ 为相对平衡点的指令，静止时腿角指令为零，勿重复添加平衡角。$U_d$ 与物理静态力矩 $U_*$ 不同。
+- 如果缩放或关闭腿角反馈列，必须按实际有效增益重算偏置。若对腿角误差限幅，应在相对配平的坐标中限幅。绝对状态预测应使用 $\dot X=A(X-X_*)+B(U-U_*)$，不能将控制偏置当作被控对象的物理输入零点。
+- Simulink 的 `InitFcn` 默认左右腿均为 0.15 m。`x_ref_out.mat` 记录增量指令，绘图时加回平衡状态再与绝对状态比较。`T.mat` 和 `P.mat` 记录力矩和功率。
+
+## 示例回归结果
+
+在 1 ms 周期、0.11–0.33 m、步长 0.01 m 的 529 个冻结点，示例头文件 K 的最大相对 Frobenius 误差约 0.445%，最大闭环谱半径约 0.999206。用拟合的 K 和控制偏置代入各点的精确线性模型，最大静态力矩误差约 0.102 N·m，对应全网格最大稳态位置偏差约 7.1 mm。检查不包含时延、饱和或快速变腿长。左右腿不等长需有与姿态相容的支撑面，网格角点主要用于数值检查。
 
 ## 引用
 

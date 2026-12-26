@@ -1,12 +1,12 @@
 % 定义力
 syms f_l f_r             % 左右轮摩擦力
-syms F_ws_l F_ws_r       % 左右腿对轮的水平作用力
-syms F_wh_l F_wh_r       % 左右腿对轮的垂直作用力
+syms F_ws_l F_ws_r       % 左右轮对腿的水平作用力
+syms F_wh_l F_wh_r       % 左右轮对腿的垂直作用力
 syms F_bs_l F_bs_r       % 左右腿对身体的水平作用力           
 syms F_bh_l F_bh_r       % 左右腿对身体的垂直作用力
 % 定义力矩
-syms T_wl_l T_wl_r       % 左右轮对腿的力矩
-syms T_bl_l T_bl_r       % 左右腿对身体的力矩
+syms T_wl_l T_wl_r       % 左右腿对轮的力矩
+syms T_bl_l T_bl_r       % 身体对左右腿的力矩
 % 定义质量，重心位置，转动惯量(对质心的转动惯量)
 syms m_w m_l_l m_l_r m_b % 轮子、左右腿、身体的质量
 syms R_w                 % 轮子半径
@@ -16,7 +16,7 @@ syms l_w_l l_w_r         % 轮轴到腿质心的距离
 syms l_b_l l_b_r         % 髋关节到腿质心的距离
 syms l_c phi_c           % 机体质心位置和倾斜角（前倾为正）
 syms I_w I_l_l I_l_r I_b % 轮子、左右腿、身体的转动惯量
-syms I_zz                % 机体绕垂直轴的转动惯量（用于航向角动力学方程）
+syms I_zz                % 锁定当前构型时整机绕髋中点竖直轴的偏航惯量
 
 % 定义运动学变量(前倾为正)
 syms theta_w_l dtheta_w_l ddtheta_w_l % 左轮转角及其一阶、二阶导数
@@ -122,7 +122,16 @@ eq13 = I_b * ddtheta_b == -(T_bl_l + T_bl_r) - (F_bs_l + F_bs_r)*l_c*cos(theta_b
 
 % 4. 旋转 (Rotation/Yaw)
 % (9) 航向角动力学方程
-eq14 = I_zz * ddphi == (-f_l + f_r)*R_l;
+% 轮和腿的横向力臂均近似为 R_l。I_zz 已含锁定构型的平移惯量。
+% 附加项来自相对髋的纵向运动，左右同构同摆时相消。
+ddHip = ddS_b + l_c*sin(theta_b+phi_c)*dtheta_b^2 - l_c*cos(theta_b+phi_c)*ddtheta_b;
+ddWheelRel_l = R_w*ddtheta_w_l - ddHip + R_l*ddphi;
+ddWheelRel_r = R_w*ddtheta_w_r - ddHip - R_l*ddphi;
+ddLegRel_l = ddS_l_l - ddHip + R_l*ddphi;
+ddLegRel_r = ddS_l_r - ddHip - R_l*ddphi;
+yaw_relative = R_l * ((m_l_r-m_l_l)*ddHip + m_w*(ddWheelRel_r-ddWheelRel_l) ...
+                     + m_l_r*ddLegRel_r - m_l_l*ddLegRel_l);
+eq14 = I_zz * ddphi + yaw_relative == (-f_l + f_r)*R_l;
 
 % 5. 支持力关系
 % (10)
@@ -149,35 +158,17 @@ X_sub = [theta_l_l; theta_l_r; theta_b];
 % 2) 将方程写成残差形式 F = 0
 F = lhs(eq_sub(:)) - rhs(eq_sub(:));
 
-% 3) 以偏置点(零角度、零角速度、零输入、零加速度)做一阶泰勒线性化
+% 3) 两侧等摆角 beta，机体水平，速度和加速度为零。
+% 先对独立的角度求偏导，再代入共同配平角。U 以常系数线性进入 F。
+syms beta real
 aux_vars = [dtheta_w_l; dtheta_w_r; dtheta_l_l; dtheta_l_r; dtheta_b];
-Z = [ddTheta; U; X_sub; aux_vars];
-Z0 = sym(zeros(size(Z)));
-
-F0 = subs(F, Z, Z0);
-J0 = subs(jacobian(F, Z), Z, Z0);
-F_lin = simplify(F0 + J0 * (Z - Z0));
-
-% 4) 仅保留题设需要的变量组(忽略角速度项)
-F_lin_sub = simplify(subs(F_lin, aux_vars, sym(zeros(size(aux_vars)))));
-
-% 5) 提取矩阵项（先得到左侧形式：A*ddTheta + Bu_l*U + Bx_l*X_sub + c_l = 0）
-A_orig = simplify(jacobian(F_lin_sub, ddTheta));
-Bu_l = simplify(jacobian(F_lin_sub, U));
-Bx_l = simplify(jacobian(F_lin_sub, X_sub));
-
-zero_dd = sym(zeros(size(ddTheta)));
-zero_u = sym(zeros(size(U)));
-zero_x = sym(zeros(size(X_sub)));
-c_l = simplify(subs(F_lin_sub, [ddTheta; U; X_sub], [zero_dd; zero_u; zero_x]));
-
-% 6) 转换为题设形式：A_orig*ddTheta = B_u*U + B_x*X_sub + B_offset
-B_u = simplify(-Bu_l);
-B_x = simplify(-Bx_l);
-B_offset = simplify(-c_l);
-
-% 腿质心位于腿上且机体质心位于腿间时的特殊情况验证
-test_A_orig = simplify(subs(A_orig, [phi_c, l_b_r, l_b_l], [0, l_r-l_w_r, l_l-l_w_l]));
-test_B_u = simplify(subs(B_u, [phi_c, l_b_r, l_b_l], [0, l_r-l_w_r, l_l-l_w_l]));
-test_B_x = simplify(subs(B_x, [phi_c, l_b_r, l_b_l], [0, l_r-l_w_r, l_l-l_w_l]));
-test_B_offset = simplify(subs(B_offset, [phi_c, l_b_r, l_b_l], [0, l_r-l_w_r, l_l-l_w_l]));
+at_rest = [ddTheta; aux_vars; U; X_sub];
+rest_values = [zeros(14,1); beta; beta; 0];
+J = subs(jacobian(F,[ddTheta; U; X_sub]),at_rest,rest_values);
+A_orig = J(:,1:5);
+B_u = -J(:,6:9);
+B_x = -J(:,10:12);
+% 未施加平衡力矩时的静态右端，配平后 B_u*U_eq+B_offset = 0
+B_offset = -subs(F,at_rest,rest_values);
+T_acc = subs(jacobian([dd_s;ddphi;ddtheta_l_l;ddtheta_l_r;ddtheta_b],ddTheta), ...
+             at_rest,rest_values);
